@@ -5,7 +5,6 @@
       <img src="{{ url_for('static', filename='avi-classes-logo.svg') }}" alt="AVI CLASSES logo">
       <span><strong>AVI <b>CLASSES</b></strong><small>NCERT आधारित परीक्षा तैयारी प्लेटफॉर्म</small></span>
     </a>
-    {% if not otp_pending %}
     <div class="avi-reg-title">♟ &nbsp; विद्यार्थी पंजीकरण (Registration)</div>
     <form id="registerForm" method="post" novalidate>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -22,20 +21,6 @@
     </form>
     <div class="avi-reg-login">Already have an account? <a href="{{ url_for('login') }}">Login</a></div>
     <p class="avi-reg-legal">By clicking Register, you agree to our <a href="{{ url_for('terms_page') }}">Terms &amp; Conditions</a> and <a href="{{ url_for('privacy_page') }}">Privacy Policy</a>.</p>
-    {% else %}
-    <div class="avi-reg-title">🛡 &nbsp; OTP Verification</div>
-    <p class="avi-otp-intro">A 6-digit OTP has been sent to your mobile number.</p>
-    <div class="avi-otp-panel"><p>मोबाइल नंबर: <b>{{ session.get('otp_pending', {}).get('phone','')[2:] }}</b></p><div class="avi-otp-boxes"><input inputmode="numeric" maxlength="1" aria-label="OTP digit 1"><input inputmode="numeric" maxlength="1" aria-label="OTP digit 2"><input inputmode="numeric" maxlength="1" aria-label="OTP digit 3"><input inputmode="numeric" maxlength="1" aria-label="OTP digit 4"><input inputmode="numeric" maxlength="1" aria-label="OTP digit 5"><input inputmode="numeric" maxlength="1" aria-label="OTP digit 6"></div>
-      <button class="avi-reg-submit" type="button" id="verifyOtp">✓ &nbsp; Verify OTP</button><p class="avi-otp-resend">Didn't receive OTP? <button type="button" id="retryOtp" disabled>Resend OTP (30s)</button></p><p id="otpMessage" role="status"></p></div>
-    {% endif %}
   </div>
 </div>
-{% if otp_pending %}
-<script>
-(()=>{const cfg={{ otp_config|tojson }};const csrf=document.querySelector('input[name=csrf_token]')?.value||'{{ csrf_token() }}';const phone='{{ session.get("otp_pending", {}).get("phone", "") }}';const msg=document.getElementById('otpMessage');let token='',ready=false;const tell=t=>msg.textContent=t;const boxes=[...document.querySelectorAll('.avi-otp-boxes input')];boxes.forEach((b,i)=>{b.addEventListener('input',()=>{b.value=b.value.replace(/\D/g,'').slice(0,1);if(b.value&&boxes[i+1])boxes[i+1].focus();});b.addEventListener('keydown',e=>{if(e.key==='Backspace'&&!b.value&&boxes[i-1])boxes[i-1].focus();});});
-const retry=document.getElementById('retryOtp');let secs=30;const tick=()=>{retry.textContent=secs?`Resend OTP (${secs}s)`:'Resend OTP';retry.disabled=secs>0;if(secs>0){secs--;setTimeout(tick,1000);}};const startTimer=()=>{secs=30;tick();};
-function init(){if(ready)return true;if(!window.msg91SdkLoaded){tell('OTP सेवा लोड हो रही है, कृपया कुछ सेकंड बाद प्रयास करें।');return false;}window.initSendOTP({widgetId:cfg.widget_id,tokenAuth:cfg.widget_token,identifier:'',exposeMethods:true,success:d=>{token=(d&&(d.message||d.access_token||d.token))||token;},failure:e=>tell('OTP में समस्या: '+(e.message||'फिर प्रयास करें'))});ready=true;return true;}
-function send(){if(!init())return;window.sendOtp(phone,()=>{tell('OTP भेज दिया गया है।');startTimer();},e=>tell('OTP नहीं भेजा गया: '+(e.message||'फिर प्रयास करें')));}window.addEventListener('load',()=>setTimeout(send,700));retry.onclick=()=>{if(!ready)return send();window.retryOtp(null,()=>{tell('OTP दोबारा भेज दिया गया है।');startTimer();},e=>tell('OTP दोबारा नहीं भेजा गया।'));};document.getElementById('verifyOtp').onclick=()=>{const code=boxes.map(x=>x.value).join('');if(!/^\d{6}$/.test(code)){tell('कृपया 6 अंकों का OTP भरें।');return;}window.verifyOtp(code,d=>{const access=(d&&(d.message||d.access_token||d.token))||token;if(!access){tell('OTP verification token नहीं मिला।');return;}fetch('{{ url_for("otp_complete") }}',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf},body:JSON.stringify({access_token:access,phone})}).then(r=>r.json()).then(x=>{if(x.ok)location.href=x.redirect;else tell(x.message||'सत्यापन विफल');}).catch(()=>tell('नेटवर्क समस्या।'));},()=>tell('गलत OTP या OTP समाप्त हो गया।'));};})();
-</script><script src="https://verify.msg91.com/otp-provider.js" onload="window.msg91SdkLoaded=true"></script>
-{% endif %}
 {% endblock %}

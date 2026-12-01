@@ -484,6 +484,7 @@ def privacy_page():
 
 @app.route('/register', methods=['GET', 'POST'])
 def register():
+    """Create a student account directly; SMS OTP verification is disabled."""
     if request.method == 'POST':
         name = request.form.get('name', '').strip()
         email = request.form.get('email', '').strip().lower()
@@ -491,30 +492,36 @@ def register():
         confirm_pw = request.form.get('confirm_password', '')
         state = request.form.get('state', '').strip()[:80]
         city = request.form.get('city', '').strip()[:100]
-        cn = '9'  # Class selection is intentionally not shown on registration.
         phone = normalize_indian_phone(request.form.get('phone', ''))
-        if not name or len(name) > 120 or not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email) or len(pw) < 8 or pw != confirm_pw or not state or not city or not phone:
+        if (not name or len(name) > 120
+                or not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email)
+                or len(pw) < 8 or pw != confirm_pw or not state or not city or not phone):
             flash('सही जानकारी भरें। दोनों पासवर्ड समान हों, राज्य/शहर चुनें और मोबाइल नंबर 10 अंकों का हो।', 'error')
         elif User.query.filter_by(email=email).first():
             flash('यह ईमेल पहले से रजिस्टर है।', 'error')
         elif UserPhone.query.filter_by(phone=phone).first():
             flash('यह मोबाइल नंबर पहले से किसी अकाउंट से जुड़ा है।', 'error')
-        elif not (MSG91_WIDGET_ID and MSG91_WIDGET_TOKEN and MSG91_AUTHKEY):
-            flash('OTP सेवा अभी सेटअप नहीं है। कृपया Admin से संपर्क करें।', 'error')
         else:
-            nonce = secrets.token_urlsafe(32)
-            db.session.add(PendingRegistration(
-                nonce=nonce, name=name, email=email,
-                password_hash=generate_password_hash(pw), class_no=int(cn),
-                phone=phone, state=state, city=city, expires_at=datetime.utcnow() + __import__('datetime').timedelta(minutes=10)
-            ))
-            db.session.commit()
-            session['otp_pending'] = {
-                'purpose': 'register', 'nonce': nonce, 'phone': phone,
-                'created_at': datetime.utcnow().timestamp()
-            }
-            return render_template('register.html', otp_config=msg91_template_config(), otp_pending=True)
-    return render_template('register.html', otp_config=msg91_template_config(), otp_pending=False)
+            try:
+                user = User(name=name, email=email,
+                            password=generate_password_hash(pw), role='student',
+                            class_no=9, state=state, city=city)
+                db.session.add(user)
+                db.session.flush()
+                # Phone is stored for account contact only; it is not OTP-verified.
+                db.session.add(UserPhone(user_id=user.id, phone=phone))
+                db.session.commit()
+                session.clear()
+                session.permanent = True
+                session.update(user_id=user.id, name=user.name, role=user.role,
+                               class_no=user.class_no, last_seen=datetime.utcnow().timestamp())
+                flash('आपका अकाउंट बन गया है। AVI CLASSES में आपका स्वागत है।', 'success')
+                return redirect(url_for('student'))
+            except Exception:
+                db.session.rollback()
+                app.logger.exception('Direct student registration failed')
+                flash('अभी रजिस्ट्रेशन पूरा नहीं हो सका। कृपया दोबारा प्रयास करें।', 'error')
+    return render_template('register.html')
 
 
 @app.route('/login', methods=['GET', 'POST'])
@@ -547,137 +554,21 @@ def login():
 
 @app.route('/forgot-password', methods=['GET', 'POST'])
 def forgot_password():
-    """Start a password reset using the already-verified mobile number on a student account."""
+    """OTP-based password recovery is disabled; direct users to account support."""
     if request.method == 'POST':
-        phone = normalize_indian_phone(request.form.get('phone', ''))
-        if not phone:
-            flash('कृपया सही 10 अंकों का मोबाइल नंबर डालें।', 'error')
-            return render_template('forgot_password.html', otp_pending=False)
-        phone_row = UserPhone.query.filter_by(phone=phone).first()
-        user = db.session.get(User, phone_row.user_id) if phone_row else None
-        # Do not disclose whether a phone number is registered.
-        if not user or user.role != 'student':
-            flash('यदि इस नंबर से विद्यार्थी अकाउंट जुड़ा है, तो OTP सत्यापन उपलब्ध होगा। सही रजिस्टर्ड नंबर जाँचें या Admin से संपर्क करें।', 'info')
-            return render_template('forgot_password.html', otp_pending=False)
-        session.pop('password_reset_verified', None)
-        session['otp_pending'] = {
-            'purpose': 'forgot_password', 'user_id': user.id, 'phone': phone,
-            'created_at': datetime.utcnow().timestamp()
-        }
-        return render_template('forgot_password.html', otp_pending=True, pending_phone=phone)
-    return render_template('forgot_password.html', otp_pending=False)
+        flash('OTP पासवर्ड रीसेट बंद है। पासवर्ड बदलवाने के लिए AVI CLASSES Admin/Support से संपर्क करें।', 'info')
+    return render_template('forgot_password.html', otp_disabled=True)
 
 
 @app.route('/reset-password', methods=['GET', 'POST'])
 def reset_password():
-    grant = session.get('password_reset_verified') or {}
-    if not grant or datetime.utcnow().timestamp() - float(grant.get('created_at', 0)) > 600:
-        session.pop('password_reset_verified', None)
-        flash('पासवर्ड रीसेट की समय-सीमा समाप्त हो गई। OTP से दोबारा सत्यापन करें।', 'error')
-        return redirect(url_for('forgot_password'))
-    user = db.session.get(User, int(grant.get('user_id', 0)))
-    if not user or user.role != 'student':
-        session.pop('password_reset_verified', None)
-        flash('अकाउंट सत्यापित नहीं हो सका।', 'error')
-        return redirect(url_for('forgot_password'))
-    if request.method == 'POST':
-        new_password = request.form.get('new_password', '')
-        confirm_password = request.form.get('confirm_password', '')
-        if len(new_password) < 10:
-            flash('नया पासवर्ड कम से कम 10 अक्षरों का रखें।', 'error')
-        elif new_password != confirm_password:
-            flash('दोनों पासवर्ड एक जैसे नहीं हैं।', 'error')
-        else:
-            user.password = generate_password_hash(new_password)
-            db.session.commit()
-            session.pop('password_reset_verified', None)
-            session.pop('otp_pending', None)
-            flash('आपका पासवर्ड सफलतापूर्वक बदल गया है। अब नए पासवर्ड से लॉगिन करें।', 'success')
-            return redirect(url_for('login'))
-    return render_template('reset_password.html')
+    flash('ऑनलाइन OTP पासवर्ड रीसेट बंद है। AVI CLASSES Admin/Support से संपर्क करें।', 'info')
+    return redirect(url_for('forgot_password'))
 
 
 @app.route('/otp/complete', methods=['POST'])
 def otp_complete():
-    pending = session.get('otp_pending') or {}
-    if not pending or datetime.utcnow().timestamp() - float(pending.get('created_at', 0)) > 600:
-        session.pop('otp_pending', None)
-        return jsonify(ok=False, message='OTP प्रक्रिया समाप्त हो गई। दोबारा शुरू करें।'), 400
-    data = request.get_json(silent=True) or {}
-    access_token = str(data.get('access_token', '')).strip()
-    phone = normalize_indian_phone(data.get('phone') or pending.get('phone') or '')
-    if not access_token or not phone:
-        return jsonify(ok=False, message='मोबाइल नंबर और OTP verification जरूरी है।'), 400
-    if pending.get('phone') and pending['phone'] != phone:
-        return jsonify(ok=False, message='मोबाइल नंबर मेल नहीं खाता।'), 400
-    if not msg91_verify_access_token(access_token, phone):
-        return jsonify(ok=False, message='MSG91 OTP सत्यापन नहीं हो सका। दोबारा प्रयास करें।'), 401
-
-    purpose = pending.get('purpose')
-    if purpose == 'register':
-        staged = PendingRegistration.query.filter_by(nonce=pending.get('nonce')).first()
-        if not staged or staged.expires_at < datetime.utcnow():
-            if staged: db.session.delete(staged); db.session.commit()
-            session.pop('otp_pending', None)
-            return jsonify(ok=False, message='रजिस्ट्रेशन की समय-सीमा समाप्त। दोबारा शुरू करें।'), 400
-        if User.query.filter_by(email=staged.email).first() or UserPhone.query.filter_by(phone=phone).first():
-            db.session.delete(staged); db.session.commit()
-            session.pop('otp_pending', None)
-            return jsonify(ok=False, message='ईमेल या मोबाइल पहले से रजिस्टर है।'), 409
-        try:
-            user = User(name=staged.name, email=staged.email,
-                        password=staged.password_hash, role='student',
-                        class_no=int(staged.class_no), state=staged.state, city=staged.city)
-            db.session.add(user)
-            db.session.flush()
-            db.session.add(UserPhone(user_id=user.id, phone=phone))
-            db.session.delete(staged)
-            db.session.commit()
-            session.pop('otp_pending', None)
-            session.clear()
-            session.permanent = True
-            session.update(user_id=user.id, name=user.name, role=user.role,
-                           class_no=user.class_no, last_seen=datetime.utcnow().timestamp())
-            # Registration is free. Paid access is granted only by verified
-            # item-specific Razorpay Orders created when the student buys a course/test.
-            return jsonify(ok=True, redirect=url_for('student'))
-        except Exception:
-            db.session.rollback()
-            app.logger.exception('Verified registration failed')
-            return jsonify(ok=False, message='रजिस्ट्रेशन पूरा नहीं हो सका।'), 500
-
-    user = db.session.get(User, int(pending.get('user_id', 0)))
-    if not user:
-        session.pop('otp_pending', None)
-        return jsonify(ok=False, message='अकाउंट नहीं मिला।'), 404
-    if purpose == 'forgot_password':
-        row = UserPhone.query.filter_by(user_id=user.id).first()
-        if user.role != 'student' or not row or row.phone != phone:
-            return jsonify(ok=False, message='मोबाइल नंबर इस विद्यार्थी अकाउंट से मेल नहीं खाता।'), 403
-        session.pop('otp_pending', None)
-        session['password_reset_verified'] = {
-            'user_id': user.id, 'created_at': datetime.utcnow().timestamp()
-        }
-        return jsonify(ok=True, redirect=url_for('reset_password'))
-    if purpose == 'enroll_existing':
-        if user.role != 'student' or UserPhone.query.filter_by(phone=phone).first():
-            return jsonify(ok=False, message='यह मोबाइल नंबर किसी अन्य अकाउंट से जुड़ा है।'), 409
-        db.session.add(UserPhone(user_id=user.id, phone=phone))
-        db.session.commit()
-    elif purpose == 'login' and user.role == 'admin':
-        if not ADMIN_PHONE or phone != ADMIN_PHONE:
-            return jsonify(ok=False, message='Admin मोबाइल नंबर सही नहीं है।'), 403
-    elif purpose == 'login':
-        row = UserPhone.query.filter_by(user_id=user.id).first()
-        if not row or row.phone != phone:
-            return jsonify(ok=False, message='मोबाइल नंबर मेल नहीं खाता।'), 403
-
-    session.pop('otp_pending', None)
-    session.clear()
-    session.permanent = True
-    session.update(user_id=user.id, name=user.name, role=user.role,
-                   class_no=user.class_no, last_seen=datetime.utcnow().timestamp())
-    return jsonify(ok=True, redirect=url_for('admin' if user.role == 'admin' else 'student'))
+    return jsonify(ok=False, message='AVI CLASSES में OTP सत्यापन बंद है।'), 410
 
 
 @app.route('/payment')
