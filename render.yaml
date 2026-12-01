@@ -20,13 +20,6 @@ services:
           property: connectionString
       - key: COOKIE_SECURE
         value: "1"
-      # Required for mobile OTP delivery through MSG91. Set real values in Render.
-      - key: MSG91_WIDGET_ID
-        sync: false
-      - key: MSG91_WIDGET_TOKEN
-        sync: false
-      - key: MSG91_AUTHKEY
-        sync: false
 databases:
   - name: avi-class-tr04-db
     databaseName: aviclasstr04

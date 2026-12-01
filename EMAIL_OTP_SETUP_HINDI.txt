@@ -16,11 +16,3 @@ SMS OTP के लिए मौजूदा MSG91_WIDGET_ID, MSG91_WIDGET_TOKEN 
 
 फिर GitHub में अपडेट की गई फाइलें commit/push करें और Render deploy पूरा होने दें।
 डेटाबेस को delete/reset करने की जरूरत नहीं है।
-
-
-महत्वपूर्ण OTP जाँच:
-1. Render Dashboard > AVI CLASSES > Environment में MSG91_WIDGET_ID, MSG91_WIDGET_TOKEN और MSG91_AUTHKEY तीनों में MSG91 से मिले सही मान भरें।
-2. Widget ID और Widget Token उसी MSG91 OTP Widget के होने चाहिए; Authkey MSG91 API की होनी चाहिए।
-3. Save Changes के बाद Render deploy/restart पूरा होने दें।
-4. MSG91 डैशबोर्ड में OTP Widget की सक्रिय स्थिति, SMS balance/credits, DLT/टेम्पलेट और भारत के लिए SMS route/अनुमति जाँचें।
-5. वेबसाइट पर फिर से OTP भेजकर देखें। कोड में credentials नहीं हैं; इन्हें सुरक्षित रूप से Render में ही भरें, ZIP/GitHub में नहीं।
