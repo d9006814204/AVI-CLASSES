@@ -138,6 +138,24 @@ class Question(db.Model):
     explanation=db.Column(db.Text,default=''); exam_slug=db.Column(db.String(40),default='',index=True); published=db.Column(db.Boolean,default=False,index=True)
     set_no=db.Column(db.Integer,nullable=False,default=1,index=True)
     created_at=db.Column(db.DateTime,default=datetime.utcnow)
+
+
+class AIReadingQuestion(db.Model):
+    # Standalone three-column revision questions; does not alter the MCQ Question Bank.
+    id = db.Column(db.Integer, primary_key=True)
+    serial_no = db.Column(db.Integer, nullable=False)
+    class_no = db.Column(db.Integer, nullable=False, index=True)
+    subject = db.Column(db.String(80), nullable=False, index=True)
+    exam_slug = db.Column(db.String(40), nullable=False, index=True)
+    set_no = db.Column(db.Integer, nullable=False, default=1, index=True)
+    question = db.Column(db.Text, nullable=False)
+    answer_text = db.Column(db.Text, nullable=False)
+    published = db.Column(db.Boolean, nullable=False, default=True, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    __table_args__ = (db.UniqueConstraint('exam_slug', 'class_no', 'subject', 'set_no', 'serial_no', name='uq_ai_reading_scope_serial'),)
+
+
 class Attempt(db.Model):
     id=db.Column(db.Integer,primary_key=True); user_id=db.Column(db.Integer,db.ForeignKey('user.id'),nullable=False,index=True)
     class_no=db.Column(db.Integer,nullable=False); subject=db.Column(db.String(80),nullable=False)
@@ -1461,96 +1479,218 @@ def submit_combined_mock_test():
 @app.route('/listen-questions')
 @login_required('student')
 def listen_questions():
-    """Student revision page: display published questions and read them aloud in the browser."""
+    # Keep the old MCQ bank visible, but store three-column AI Reading imports separately.
+    from types import SimpleNamespace
     cn = request.args.get('class_no', str(session.get('class_no', '')))
     subject = request.args.get('subject', '')
     exam_slug = request.args.get('exam_slug', '')
     set_raw = request.args.get('set_no', '')
-    query = Question.query.filter_by(published=True)
+
+    legacy_query = Question.query.filter_by(published=True)
+    reading_query = AIReadingQuestion.query
+    if session.get('role') != 'admin':
+        reading_query = reading_query.filter_by(published=True)
     if cn.isdigit() and int(cn) in CLASSES:
-        query = query.filter_by(class_no=int(cn))
+        legacy_query = legacy_query.filter_by(class_no=int(cn))
+        reading_query = reading_query.filter_by(class_no=int(cn))
     else:
         cn = ''
     if subject in SUBJECTS:
-        query = query.filter_by(subject=subject)
+        legacy_query = legacy_query.filter_by(subject=subject)
+        reading_query = reading_query.filter_by(subject=subject)
     else:
         subject = ''
     if exam_slug in EXAM_CATEGORIES:
-        query = query.filter_by(exam_slug=exam_slug)
+        legacy_query = legacy_query.filter_by(exam_slug=exam_slug)
+        reading_query = reading_query.filter_by(exam_slug=exam_slug)
     else:
         exam_slug = ''
     if set_raw.isdigit() and 1 <= int(set_raw) <= 5:
         filter_set = str(int(set_raw))
-        query = query.filter_by(set_no=int(filter_set))
+        legacy_query = legacy_query.filter_by(set_no=int(filter_set))
+        reading_query = reading_query.filter_by(set_no=int(filter_set))
     else:
         filter_set = ''
-    page = max(1, request.args.get('page', 1, type=int))
-    pagination = query.order_by(Question.id.asc()).paginate(page=page, per_page=100, error_out=False)
-    answer_rows = []
-    for q in pagination.items:
+
+    combined = []
+    for q in legacy_query.order_by(Question.id.asc()).all():
         options = {'A': q.a, 'B': q.b, 'C': q.c, 'D': q.d}
-        answer_rows.append({'question': q, 'answer_text': options.get(q.answer, q.answer)})
-    return render_template('listen_questions.html', pagination=pagination, answer_rows=answer_rows,
+        combined.append({'id': q.id, 'source': 'mcq', 'question': q.question,
+                         'answer_text': options.get(q.answer, q.answer), 'published': q.published,
+                         'sort_key': (q.created_at or datetime.min, q.id)})
+    for q in reading_query.order_by(AIReadingQuestion.serial_no.asc()).all():
+        combined.append({'id': q.id, 'source': 'reading', 'question': q.question,
+                         'answer_text': q.answer_text, 'published': q.published,
+                         'sort_key': (q.created_at or datetime.min, q.id)})
+    combined.sort(key=lambda row: row['sort_key'])
+
+    page = max(1, request.args.get('page', 1, type=int))
+    per_page = 100
+    total = len(combined)
+    pages = max(1, (total + per_page - 1) // per_page)
+    page = min(page, pages)
+    items = combined[(page - 1) * per_page: page * per_page]
+    pagination = SimpleNamespace(items=items, page=page, per_page=per_page, total=total,
+                                 pages=pages, has_prev=page > 1, has_next=page < pages,
+                                 prev_num=page - 1, next_num=page + 1)
+    return render_template('listen_questions.html', pagination=pagination, answer_rows=items,
                            filter_class=cn, filter_subject=subject, filter_exam=exam_slug, filter_set=filter_set,
                            exam_categories=EXAM_CATEGORIES, classes=CLASSES, subjects=SUBJECTS)
+
+
+def read_ai_reading_rows(file_storage):
+    # Read only the requested three-column Excel/CSV format.
+    filename = (file_storage.filename or '').lower()
+    raw = file_storage.read()
+    if filename.endswith('.csv'):
+        source_rows = list(csv.DictReader(io.StringIO(raw.decode('utf-8-sig'))))
+    elif filename.endswith('.xlsx'):
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+        values = wb.active.iter_rows(values_only=True)
+        headers = next(values, None)
+        if not headers:
+            raise ValueError('Excel शीट खाली है।')
+        source_rows = [dict(zip(headers, row)) for row in values if any(v is not None for v in row)]
+    else:
+        raise ValueError('कृपया केवल .xlsx या .csv फाइल अपलोड करें।')
+
+    aliases = {
+        'serial_no': {'क्रम संख्या', 'क्रमांक', 'क्रम सं', 's.no', 's no', 'serial no', 'serial_no', 'sl no', 'sl_no', 'sr no', 'sr_no'},
+        'question': {'प्रश्न', 'question', 'questions'},
+        'answer_text': {'सही उत्तर', 'उत्तर', 'answer', 'correct answer', 'answer_text'},
+    }
+    normalized = []
+    for row in source_rows:
+        lowered = {str(k or '').strip().lower(): ('' if v is None else str(v).strip()) for k, v in row.items()}
+        normalized.append({key: next((lowered[name] for name in names if name in lowered), '')
+                           for key, names in aliases.items()})
+    return normalized
+
+
+@app.route('/admin/ai-reading/template.xlsx')
+@login_required('admin')
+def ai_reading_template():
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'AI Reading'
+    ws.append(['क्रम संख्या', 'प्रश्न', 'सही उत्तर'])
+    ws.append([1, 'भारत की राजधानी क्या है?', 'नई दिल्ली'])
+    ws.append([2, 'भारत का संविधान कब लागू हुआ?', '26 जनवरी 1950'])
+    ws.freeze_panes = 'A2'
+    ws.auto_filter.ref = 'A1:C3'
+    for idx, width in enumerate([16, 65, 38], 1):
+        ws.column_dimensions[get_column_letter(idx)].width = width
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color='FFFFFF')
+        cell.fill = PatternFill('solid', fgColor='243B75')
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+    for row in ws.iter_rows(min_row=2):
+        for cell in row:
+            cell.alignment = Alignment(vertical='top', wrap_text=True)
+    output = io.BytesIO()
+    wb.save(output)
+    output.seek(0)
+    return send_file(output, as_attachment=True, download_name='AVI-CLASSES-AI-Reading-3-Column-Template.xlsx',
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
 
 @app.route('/admin/ai-reading/import', methods=['POST'])
 @login_required('admin')
 def ai_reading_import():
-    """Import questions into exactly one selected course/class/subject/set scope."""
+    # All writes are restricted to the exact Course + class + subject + Set selected in Admin.
     exam_slug = request.form.get('target_exam_slug', '').strip()
     class_raw = request.form.get('target_class_no', '').strip()
     subject = request.form.get('target_subject', '').strip()
-    set_no = request.form.get('target_set_no', '1', type=int)
-    set_no = max(1, min(5, set_no or 1))
+    set_no = max(1, min(5, request.form.get('target_set_no', 1, type=int) or 1))
+    scope_url = url_for('listen_questions', exam_slug=exam_slug, class_no=class_raw,
+                        subject=subject, set_no=set_no)
     if exam_slug not in EXAM_CATEGORIES or class_raw not in [str(x) for x in CLASSES] or subject not in SUBJECTS:
         flash('कृपया सही Course, कक्षा और विषय चुनें। कोई प्रश्न अपडेट नहीं हुआ।', 'error')
         return redirect(url_for('listen_questions'))
-    f = request.files.get('file')
-    if not f or not f.filename:
-        flash('कृपया Excel/CSV फाइल चुनें। कोई प्रश्न अपडेट नहीं हुआ।', 'error')
-        return redirect(url_for('listen_questions', exam_slug=exam_slug, class_no=class_raw, subject=subject))
+    upload = request.files.get('file')
+    if not upload or not upload.filename:
+        flash('कृपया तीन कॉलम वाली Excel फाइल चुनें।', 'error')
+        return redirect(scope_url)
     try:
-        rows = read_bulk_rows(f)
+        rows = read_ai_reading_rows(upload)
         added = updated = skipped = 0
+        seen_serials = set()
+        next_serial = (db.session.query(func.max(AIReadingQuestion.serial_no)).filter_by(
+            exam_slug=exam_slug, class_no=int(class_raw), subject=subject, set_no=set_no
+        ).scalar() or 0) + 1
         publish_new = request.form.get('publish_new') == 'on'
-        for r in rows:
-            ans = str(r.get('answer', '')).strip().upper()
-            required = ['question', 'a', 'b', 'c', 'd']
-            if ans not in ['A', 'B', 'C', 'D'] or not all(str(r.get(k, '')).strip() for k in required):
+        for row in rows:
+            question = (row.get('question') or '').strip()
+            answer_text = (row.get('answer_text') or '').strip()
+            if not question or not answer_text:
                 skipped += 1
                 continue
-            # Scope is chosen in the admin form; spreadsheet values cannot redirect a row to another course.
-            data = dict(class_no=int(class_raw), subject=subject,
-                        chapter=str(r.get('chapter', ''))[:160], question=str(r['question']).strip(),
-                        a=str(r['a']).strip(), b=str(r['b']).strip(), c=str(r['c']).strip(), d=str(r['d']).strip(),
-                        answer=ans, explanation=str(r.get('explanation', '')).strip(),
-                        exam_slug=exam_slug, set_no=set_no)
-            raw_id = str(r.get('id', '')).strip()
-            if raw_id:
-                if not raw_id.isdigit():
+            raw_serial = (row.get('serial_no') or '').strip()
+            if raw_serial:
+                try:
+                    serial_no = int(float(raw_serial))
+                    if serial_no < 1:
+                        raise ValueError
+                except ValueError:
                     skipped += 1
                     continue
-                existing = db.session.get(Question, int(raw_id))
-                if not existing or existing.exam_slug != exam_slug or existing.class_no != int(class_raw) or existing.subject != subject or existing.set_no != set_no:
-                    skipped += 1
-                    continue
-                for key, value in data.items():
-                    setattr(existing, key, value)
+            else:
+                while next_serial in seen_serials:
+                    next_serial += 1
+                serial_no = next_serial
+                next_serial += 1
+            if serial_no in seen_serials:
+                skipped += 1
+                continue
+            seen_serials.add(serial_no)
+            existing = AIReadingQuestion.query.filter_by(
+                exam_slug=exam_slug, class_no=int(class_raw), subject=subject,
+                set_no=set_no, serial_no=serial_no
+            ).first()
+            if existing:
+                existing.question = question
+                existing.answer_text = answer_text
+                existing.published = publish_new
+                existing.updated_at = datetime.utcnow()
                 updated += 1
             else:
-                db.session.add(Question(**data, published=publish_new))
+                db.session.add(AIReadingQuestion(
+                    serial_no=serial_no, class_no=int(class_raw), subject=subject,
+                    exam_slug=exam_slug, set_no=set_no, question=question,
+                    answer_text=answer_text, published=publish_new
+                ))
                 added += 1
-        if added and publish_new:
-            create_site_notification('नए Objective Questions उपलब्ध हैं',
-                f'{added} नए प्रश्न {EXAM_CATEGORIES[exam_slug]} में प्रकाशित हुए हैं।', url_for('listen_questions', exam_slug=exam_slug, class_no=class_raw, subject=subject))
         db.session.commit()
-        flash(f'{EXAM_CATEGORIES[exam_slug]} • कक्षा {class_raw} • {subject} • SET-{set_no:02d}: {added} नए, {updated} अपडेट, {skipped} छोड़े गए। दूसरे Course/कक्षा/विषय के प्रश्न नहीं बदले गए। नए प्रश्न {"Published" if publish_new else "Draft"} में सेव हुए।', 'success')
+        flash(f'{EXAM_CATEGORIES[exam_slug]} • कक्षा {class_raw} • {subject} • SET-{set_no:02d}: {added} नए, {updated} अपडेट, {skipped} छोड़े गए। केवल इसी चुने हुए दायरे के AI Reading प्रश्न बदले गए; Question Bank और अन्य Course सुरक्षित हैं।', 'success')
     except Exception as exc:
         db.session.rollback()
-        flash('फाइल पढ़ने में समस्या: ' + str(exc) + ' कोई बदलाव सेव नहीं हुआ।', 'error')
-    return redirect(url_for('listen_questions', exam_slug=exam_slug, class_no=class_raw, subject=subject))
+        app.logger.exception('AI Reading three-column import failed')
+        flash('Excel पढ़ने में समस्या: ' + str(exc) + ' कोई बदलाव सेव नहीं हुआ।', 'error')
+    return redirect(scope_url)
+
+
+@app.route('/admin/ai-reading/<int:qid>/update', methods=['POST'])
+@login_required('admin')
+def ai_reading_update(qid):
+    row = db.session.get(AIReadingQuestion, qid)
+    if not row:
+        abort(404)
+    question = request.form.get('question', '').strip()
+    answer_text = request.form.get('answer_text', '').strip()
+    if not question or not answer_text:
+        flash('प्रश्न और सही उत्तर खाली नहीं हो सकते।', 'error')
+    else:
+        row.question = question
+        row.answer_text = answer_text
+        row.updated_at = datetime.utcnow()
+        db.session.commit()
+        flash('AI Reading प्रश्न अपडेट हो गया।', 'success')
+    return redirect(url_for('listen_questions', exam_slug=row.exam_slug, class_no=row.class_no,
+                            subject=row.subject, set_no=row.set_no))
 
 
 @app.route('/practice')

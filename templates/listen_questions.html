@@ -3,37 +3,62 @@
 <style>
 .listen-head{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap;margin:20px 0}
 .listen-title h1{margin:0 0 6px}.listen-title p{margin:0;color:#64748b}
-.listen-controls{display:flex;gap:9px;flex-wrap:wrap}.listen-controls button,.row-speak{border:0;border-radius:9px;padding:10px 15px;cursor:pointer;font-weight:700;background:#173b83;color:#fff}.listen-controls .stop{background:#b42318}.listen-table{width:100%;border-collapse:collapse;background:#050505;color:#fff}.listen-table th,.listen-table td{padding:15px 12px;border-bottom:1px solid #333;text-align:left;vertical-align:top}.listen-table th{font-size:17px}.listen-table td:first-child{width:70px}.listen-table td:last-child{width:auto}.listen-table tr.is-speaking{background:#202b43}.answer-text{color:#fff}.row-speak{padding:6px 10px;margin-left:6px;font-size:13px}.listen-filter{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}.listen-filter select{padding:10px;border:1px solid #cbd5e1;border-radius:8px}.listen-status{color:#1d4ed8;font-weight:700;margin:10px 0}.listen-pager{display:flex;justify-content:space-between;align-items:center;margin:16px 0}.admin-action{white-space:nowrap;margin-left:8px}.admin-edit{display:inline-block;background:#facc15;color:#172554;text-decoration:none;font-weight:800;padding:7px 11px;border-radius:8px}.admin-edit:hover{background:#eab308}
+.listen-controls{display:flex;gap:9px;flex-wrap:wrap}.listen-controls button,.row-speak{border:0;border-radius:9px;padding:10px 15px;cursor:pointer;font-weight:700;background:#173b83;color:#fff}.listen-controls .stop{background:#b42318}
+.listen-table{width:100%;border-collapse:collapse;background:#050505;color:#fff}.listen-table th,.listen-table td{padding:15px 12px;border-bottom:1px solid #333;text-align:left;vertical-align:top}.listen-table th{font-size:17px}.listen-table td:first-child{width:90px}.listen-table td:last-child{width:30%}.row-speak{padding:6px 10px;margin-left:6px;font-size:13px}.listen-filter{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}.listen-filter select{padding:10px;border:1px solid #cbd5e1;border-radius:8px}.listen-status{color:#1d4ed8;font-weight:700;margin:10px 0}.listen-pager{display:flex;justify-content:space-between;align-items:center;margin:16px 0}.admin-edit{display:inline-block;background:#facc15;color:#172554;text-decoration:none;font-weight:800;padding:7px 11px;border-radius:8px;border:0;cursor:pointer}.admin-upload{margin:16px 0;padding:18px}.admin-upload summary{cursor:pointer;font-weight:800;color:#1d4ed8}.admin-upload-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:16px;align-items:end}.admin-upload-grid label{display:flex;flex-direction:column;gap:6px}.admin-upload-grid select,.admin-upload-grid input[type=file],.inline-edit input{padding:9px;border:1px solid #cbd5e1;border-radius:8px;max-width:100%}.inline-edit{margin-top:10px;padding:10px;background:#fff;color:#111;border-radius:8px}.inline-edit label{display:block;margin:6px 0}.inline-edit input{width:100%;box-sizing:border-box}.is-speaking{background:#202b43!important}
 </style>
-<section class="listen-head"><div class="listen-title"><div class="eyebrow">AVI CLASSES • SMART REVISION</div><h1>🔊 प्रश्न सुनें और याद करें</h1><p>प्रश्न और सही उत्तर को हिंदी आवाज़ में सुनें।</p></div><div class="listen-controls"><button type="button" id="playAll">▶ सभी प्रश्न सुनें</button><button type="button" id="pauseAll">⏸ रोकें</button><button type="button" id="resumeAll">▶ जारी रखें</button><button type="button" class="stop" id="stopAll">■ बंद करें</button></div></section>
-<form class="listen-filter" method="get"><select name="exam_slug"><option value="">सभी Course / Test Series</option>{% for slug,title in exam_categories.items() %}<option value="{{slug}}" {{'selected' if filter_exam==slug else ''}}>{{title}}</option>{% endfor %}</select><select name="class_no"><option value="">सभी कक्षाएँ</option>{% for c in classes %}<option value="{{c}}" {{'selected' if filter_class==c|string else ''}}>कक्षा {{c}}</option>{% endfor %}</select><select name="subject"><option value="">सभी विषय</option>{% for s in subjects %}<option value="{{s}}" {{'selected' if filter_subject==s else ''}}>{{s}}</option>{% endfor %}</select><select name="set_no"><option value="">सभी Set</option>{% for n in range(1,6) %}<option value="{{n}}" {{'selected' if filter_set==n|string else ''}}>SET-{{'%02d'|format(n)}}</option>{% endfor %}</select><button class="btn">लागू करें</button></form>
+<section class="listen-head">
+  <div class="listen-title"><div class="eyebrow">AVI CLASSES • SMART REVISION</div><h1>🔊 प्रश्न सुनें और याद करें</h1><p>प्रश्न और सही उत्तर को हिंदी आवाज़ में सुनें।</p></div>
+  <div class="listen-controls"><button type="button" id="playAll">▶ सभी प्रश्न सुनें</button><button type="button" id="pauseAll">⏸ रोकें</button><button type="button" id="resumeAll">▶ जारी रखें</button><button type="button" class="stop" id="stopAll">■ बंद करें</button></div>
+</section>
+<form class="listen-filter" method="get">
+  <select name="exam_slug"><option value="">सभी Course / Test Series</option>{% for slug,title in exam_categories.items() %}<option value="{{slug}}" {{'selected' if filter_exam==slug else ''}}>{{title}}</option>{% endfor %}</select>
+  <select name="class_no"><option value="">सभी कक्षाएँ</option>{% for c in classes %}<option value="{{c}}" {{'selected' if filter_class==c|string else ''}}>कक्षा {{c}}</option>{% endfor %}</select>
+  <select name="subject"><option value="">सभी विषय</option>{% for s in subjects %}<option value="{{s}}" {{'selected' if filter_subject==s else ''}}>{{s}}</option>{% endfor %}</select>
+  <select name="set_no"><option value="">सभी Set</option>{% for n in range(1,6) %}<option value="{{n}}" {{'selected' if filter_set==n|string else ''}}>SET-{{'%02d'|format(n)}}</option>{% endfor %}</select>
+  <button class="btn">लागू करें</button>
+</form>
 {% if session.get('role')=='admin' %}
-<details class="table-card" style="margin:16px 0;padding:18px"><summary style="cursor:pointer;font-weight:800;color:#1d4ed8">📥 Excel से प्रश्न अपलोड / अपडेट करें (केवल Admin)</summary>
-<form method="post" action="{{url_for('ai_reading_import')}}" enctype="multipart/form-data" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:16px;align-items:end">
-<input type="hidden" name="csrf_token" value="{{csrf_token()}}">
-<label>Course / Test Series<select name="target_exam_slug" required><option value="">Course चुनें</option>{% for slug,title in exam_categories.items() %}<option value="{{slug}}" {{'selected' if filter_exam==slug else ''}}>{{title}}</option>{% endfor %}</select></label>
-<label>कक्षा<select name="target_class_no" required><option value="">कक्षा चुनें</option>{% for c in classes %}<option value="{{c}}" {{'selected' if filter_class==c|string else ''}}>कक्षा {{c}}</option>{% endfor %}</select></label>
-<label>विषय<select name="target_subject" required><option value="">विषय चुनें</option>{% for s in subjects %}<option value="{{s}}" {{'selected' if filter_subject==s else ''}}>{{s}}</option>{% endfor %}</select></label>
-<label>Set<select name="target_set_no">{% for n in range(1,6) %}<option value="{{n}}">SET-{{'%02d'|format(n)}}</option>{% endfor %}</select></label>
-<label>Excel / CSV फाइल<input type="file" name="file" accept=".xlsx,.csv,.docx,.pdf" required></label>
-<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="publish_new"> नए प्रश्न तुरंत Publish करें</label>
-<button class="btn" type="submit">अपलोड करें / अपडेट करें</button>
-</form><p style="margin:12px 0 0;color:#64748b">अपलोड किए गए सभी नए प्रश्न केवल चुने गए Course + कक्षा + विषय + Set में जुड़ेंगे। Excel में ID देने पर भी उसी चुने हुए दायरे के प्रश्न ही अपडेट होंगे। दूसरे Course के प्रश्न सुरक्षित रहेंगे।</p><a class="btn btn-outline" style="display:inline-block;margin-top:10px" href="{{url_for('bulk_template',fmt='xlsx')}}">⬇ Excel Template डाउनलोड करें</a></details>
+<details class="table-card admin-upload" open>
+  <summary>📥 केवल 3 कॉलम वाली Excel से प्रश्न अपलोड / अपडेट करें (केवल Admin)</summary>
+  <form method="post" action="{{url_for('ai_reading_import')}}" enctype="multipart/form-data" class="admin-upload-grid">
+    <input type="hidden" name="csrf_token" value="{{csrf_token()}}">
+    <label>Course / Test Series<select name="target_exam_slug" required><option value="">Course चुनें</option>{% for slug,title in exam_categories.items() %}<option value="{{slug}}" {{'selected' if filter_exam==slug else ''}}>{{title}}</option>{% endfor %}</select></label>
+    <label>कक्षा<select name="target_class_no" required><option value="">कक्षा चुनें</option>{% for c in classes %}<option value="{{c}}" {{'selected' if filter_class==c|string else ''}}>कक्षा {{c}}</option>{% endfor %}</select></label>
+    <label>विषय<select name="target_subject" required><option value="">विषय चुनें</option>{% for s in subjects %}<option value="{{s}}" {{'selected' if filter_subject==s else ''}}>{{s}}</option>{% endfor %}</select></label>
+    <label>Set<select name="target_set_no">{% for n in range(1,6) %}<option value="{{n}}" {{'selected' if filter_set==n|string else ''}}>SET-{{'%02d'|format(n)}}</option>{% endfor %}</select></label>
+    <label>3 कॉलम वाली Excel (.xlsx / .csv)<input type="file" name="file" accept=".xlsx,.csv" required></label>
+    <label style="display:flex;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="publish_new" checked> विद्यार्थियों को तुरंत दिखाएँ</label>
+    <button class="btn" type="submit">अपलोड करें / अपडेट करें</button>
+  </form>
+  <p style="margin:12px 0 0;color:#64748b">Excel में केवल ये कॉलम रखें: <b>क्रम संख्या | प्रश्न | सही उत्तर</b>। उसी चुने हुए Course + कक्षा + विषय + Set में समान क्रम संख्या वाला प्रश्न अपडेट होगा। खाली क्रम संख्या नया प्रश्न जोड़ेगी। Excel में मौजूद न होने वाले पुराने प्रश्न डिलीट नहीं होंगे। Question Bank के MCQ डेटा में कोई बदलाव नहीं होगा।</p>
+  <a class="btn btn-outline" style="display:inline-block;margin-top:10px" href="{{url_for('ai_reading_template')}}">⬇ 3 कॉलम Excel Template डाउनलोड करें</a>
+</details>
 {% endif %}
-<div class="listen-status" id="listenStatus" aria-live="polite">आवाज़ सुनने के लिए ▶ बटन दबाएँ।</div>
+<div class="listen-status" id="listenStatus" aria-live="polite">आवाज़ सुनने के लिए 🔊 बटन दबाएँ।</div>
 <div class="table-card"><div class="table-scroll"><table class="listen-table"><thead><tr><th>क्रम संख्या</th><th>प्रश्न</th><th>सही उत्तर</th></tr></thead><tbody>
-{% for row in answer_rows %}<tr class="question-row" data-question="{{row.question.question|e}}" data-answer="{{row.answer_text|e}}"><td>{{ (pagination.page-1)*pagination.per_page+loop.index }}</td><td>{{row.question.question}} <button class="row-speak" type="button" aria-label="प्रश्न सुनें">🔊 सुनें</button>{% if session.get('role')=='admin' %}<a class="admin-edit admin-action" href="{{ url_for('edit_question', qid=row.question.id) }}">✏️ अपडेट</a>{% endif %}</td><td><span class="answer-text">{{row.answer_text}}</span> <button class="row-speak" type="button" aria-label="उत्तर सुनें">🔊 सुनें</button></td></tr>{% else %}<tr><td colspan="3">अभी कोई प्रकाशित प्रश्न उपलब्ध नहीं है।</td></tr>{% endfor %}
+{% for row in answer_rows %}
+<tr class="question-row" data-question="{{row.question|e}}" data-answer="{{row.answer_text|e}}">
+  <td>{{ (pagination.page-1)*pagination.per_page+loop.index }}</td>
+  <td>{{row.question}} <button class="row-speak" type="button" aria-label="प्रश्न सुनें">🔊 सुनें</button>
+    {% if session.get('role')=='admin' %}
+      {% if row.source=='reading' %}
+      <details style="margin-top:8px"><summary class="admin-edit">✏️ प्रश्न अपडेट करें</summary><form class="inline-edit" method="post" action="{{url_for('ai_reading_update',qid=row.id)}}"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><label>प्रश्न<input name="question" value="{{row.question}}" required></label><label>सही उत्तर<input name="answer_text" value="{{row.answer_text}}" required></label><button class="admin-edit" type="submit">सेव करें</button></form></details>
+      {% else %}<a class="admin-edit" href="{{url_for('edit_question',qid=row.id)}}">✏️ प्रश्न अपडेट करें</a>{% endif %}
+    {% endif %}
+  </td>
+  <td><span class="answer-text">{{row.answer_text}}</span> <button class="row-speak" type="button" aria-label="उत्तर सुनें">🔊 सुनें</button></td>
+</tr>
+{% else %}<tr><td colspan="3">अभी कोई प्रकाशित प्रश्न उपलब्ध नहीं है।</td></tr>{% endfor %}
 </tbody></table></div></div>
 <div class="listen-pager">{% if pagination.has_prev %}<a class="btn btn-outline" href="{{url_for('listen_questions',page=pagination.prev_num,class_no=filter_class,subject=filter_subject,exam_slug=filter_exam,set_no=filter_set)}}">← पिछला पेज</a>{% else %}<span></span>{% endif %}<span>पेज {{pagination.page}} / {{pagination.pages or 1}}</span>{% if pagination.has_next %}<a class="btn btn-outline" href="{{url_for('listen_questions',page=pagination.next_num,class_no=filter_class,subject=filter_subject,exam_slug=filter_exam,set_no=filter_set)}}">अगला पेज →</a>{% endif %}</div>
 <script>
 (()=>{
  const rows=[...document.querySelectorAll('.question-row')], status=document.getElementById('listenStatus');
- let index=0, running=false;
- const synth=window.speechSynthesis;
- function say(text,done){ if(!synth){status.textContent='इस ब्राउज़र में आवाज़ की सुविधा उपलब्ध नहीं है।';return;} const u=new SpeechSynthesisUtterance(text);u.lang=/[\u0900-\u097F]/.test(text)?'hi-IN':'en-IN';u.rate=0.88;u.onend=()=>done&&done();u.onerror=()=>{status.textContent='आवाज़ चलाने में समस्या हुई।';done&&done();};synth.speak(u); }
+ let index=0, running=false; const synth=window.speechSynthesis;
+ function say(text,done){if(!synth){status.textContent='इस ब्राउज़र में आवाज़ की सुविधा उपलब्ध नहीं है।';return;}const u=new SpeechSynthesisUtterance(text);u.lang=/[\u0900-\u097F]/.test(text)?'hi-IN':'en-IN';u.rate=0.88;u.onend=()=>done&&done();u.onerror=()=>{status.textContent='आवाज़ चलाने में समस्या हुई।';done&&done();};synth.speak(u);}
  function highlight(i){rows.forEach(r=>r.classList.remove('is-speaking'));if(rows[i]){rows[i].classList.add('is-speaking');rows[i].scrollIntoView({behavior:'smooth',block:'center'});}}
  function next(){if(!running)return;if(index>=rows.length){running=false;status.textContent='इस पेज के सभी प्रश्न पूरे हुए।';return;}const r=rows[index];highlight(index);status.textContent='प्रश्न '+(index+1)+' पढ़ा जा रहा है…';say('प्रश्न '+(index+1)+'। '+r.dataset.question,()=>{if(!running)return;status.textContent='अब सही उत्तर सुनिए…';setTimeout(()=>{if(!running)return;say('सही उत्तर। '+r.dataset.answer,()=>{index++;setTimeout(next,650);});},1200);});}
- document.getElementById('playAll').onclick=()=>{if(!rows.length)return; synth.cancel();index=0;running=true;next();};
+ document.getElementById('playAll').onclick=()=>{if(!rows.length)return;synth.cancel();index=0;running=true;next();};
  document.getElementById('pauseAll').onclick=()=>{running=false;synth.pause();status.textContent='आवाज़ रोक दी गई है।';};
  document.getElementById('resumeAll').onclick=()=>{if(synth.paused){running=true;synth.resume();status.textContent='आवाज़ जारी है।';}else if(!running){running=true;next();}};
  document.getElementById('stopAll').onclick=()=>{running=false;synth.cancel();rows.forEach(r=>r.classList.remove('is-speaking'));status.textContent='पढ़ना बंद कर दिया गया है।';};
