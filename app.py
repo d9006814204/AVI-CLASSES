@@ -1464,6 +1464,7 @@ def listen_questions():
     """Student revision page: display published questions and read them aloud in the browser."""
     cn = request.args.get('class_no', str(session.get('class_no', '')))
     subject = request.args.get('subject', '')
+    exam_slug = request.args.get('exam_slug', '')
     query = Question.query.filter_by(published=True)
     if cn.isdigit() and int(cn) in CLASSES:
         query = query.filter_by(class_no=int(cn))
@@ -1473,6 +1474,10 @@ def listen_questions():
         query = query.filter_by(subject=subject)
     else:
         subject = ''
+    if exam_slug in EXAM_CATEGORIES:
+        query = query.filter_by(exam_slug=exam_slug)
+    else:
+        exam_slug = ''
     page = max(1, request.args.get('page', 1, type=int))
     pagination = query.order_by(Question.id.asc()).paginate(page=page, per_page=100, error_out=False)
     answer_rows = []
@@ -1480,7 +1485,66 @@ def listen_questions():
         options = {'A': q.a, 'B': q.b, 'C': q.c, 'D': q.d}
         answer_rows.append({'question': q, 'answer_text': options.get(q.answer, q.answer)})
     return render_template('listen_questions.html', pagination=pagination, answer_rows=answer_rows,
-                           filter_class=cn, filter_subject=subject)
+                           filter_class=cn, filter_subject=subject, filter_exam=exam_slug,
+                           exam_categories=EXAM_CATEGORIES)
+
+
+@app.route('/admin/ai-reading/import', methods=['POST'])
+@login_required('admin')
+def ai_reading_import():
+    """Import questions into exactly one selected course/class/subject/set scope."""
+    exam_slug = request.form.get('target_exam_slug', '').strip()
+    class_raw = request.form.get('target_class_no', '').strip()
+    subject = request.form.get('target_subject', '').strip()
+    set_no = request.form.get('target_set_no', '1', type=int)
+    set_no = max(1, min(5, set_no or 1))
+    if exam_slug not in EXAM_CATEGORIES or class_raw not in [str(x) for x in CLASSES] or subject not in SUBJECTS:
+        flash('कृपया सही Course, कक्षा और विषय चुनें। कोई प्रश्न अपडेट नहीं हुआ।', 'error')
+        return redirect(url_for('listen_questions'))
+    f = request.files.get('file')
+    if not f or not f.filename:
+        flash('कृपया Excel/CSV फाइल चुनें। कोई प्रश्न अपडेट नहीं हुआ।', 'error')
+        return redirect(url_for('listen_questions', exam_slug=exam_slug, class_no=class_raw, subject=subject))
+    try:
+        rows = read_bulk_rows(f)
+        added = updated = skipped = 0
+        publish_new = request.form.get('publish_new') == 'on'
+        for r in rows:
+            ans = str(r.get('answer', '')).strip().upper()
+            required = ['question', 'a', 'b', 'c', 'd']
+            if ans not in ['A', 'B', 'C', 'D'] or not all(str(r.get(k, '')).strip() for k in required):
+                skipped += 1
+                continue
+            # Scope is chosen in the admin form; spreadsheet values cannot redirect a row to another course.
+            data = dict(class_no=int(class_raw), subject=subject,
+                        chapter=str(r.get('chapter', ''))[:160], question=str(r['question']).strip(),
+                        a=str(r['a']).strip(), b=str(r['b']).strip(), c=str(r['c']).strip(), d=str(r['d']).strip(),
+                        answer=ans, explanation=str(r.get('explanation', '')).strip(),
+                        exam_slug=exam_slug, set_no=set_no)
+            raw_id = str(r.get('id', '')).strip()
+            if raw_id:
+                if not raw_id.isdigit():
+                    skipped += 1
+                    continue
+                existing = db.session.get(Question, int(raw_id))
+                if not existing or existing.exam_slug != exam_slug or existing.class_no != int(class_raw) or existing.subject != subject or existing.set_no != set_no:
+                    skipped += 1
+                    continue
+                for key, value in data.items():
+                    setattr(existing, key, value)
+                updated += 1
+            else:
+                db.session.add(Question(**data, published=publish_new))
+                added += 1
+        if added and publish_new:
+            create_site_notification('नए Objective Questions उपलब्ध हैं',
+                f'{added} नए प्रश्न {EXAM_CATEGORIES[exam_slug]} में प्रकाशित हुए हैं।', url_for('listen_questions', exam_slug=exam_slug, class_no=class_raw, subject=subject))
+        db.session.commit()
+        flash(f'{EXAM_CATEGORIES[exam_slug]} • कक्षा {class_raw} • {subject} • SET-{set_no:02d}: {added} नए, {updated} अपडेट, {skipped} छोड़े गए। दूसरे Course/कक्षा/विषय के प्रश्न नहीं बदले गए। नए प्रश्न {"Published" if publish_new else "Draft"} में सेव हुए।', 'success')
+    except Exception as exc:
+        db.session.rollback()
+        flash('फाइल पढ़ने में समस्या: ' + str(exc) + ' कोई बदलाव सेव नहीं हुआ।', 'error')
+    return redirect(url_for('listen_questions', exam_slug=exam_slug, class_no=class_raw, subject=subject))
 
 
 @app.route('/practice')
