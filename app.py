@@ -1465,6 +1465,7 @@ def listen_questions():
     cn = request.args.get('class_no', str(session.get('class_no', '')))
     subject = request.args.get('subject', '')
     exam_slug = request.args.get('exam_slug', '')
+    set_raw = request.args.get('set_no', '')
     query = Question.query.filter_by(published=True)
     if cn.isdigit() and int(cn) in CLASSES:
         query = query.filter_by(class_no=int(cn))
@@ -1478,6 +1479,11 @@ def listen_questions():
         query = query.filter_by(exam_slug=exam_slug)
     else:
         exam_slug = ''
+    if set_raw.isdigit() and 1 <= int(set_raw) <= 5:
+        filter_set = str(int(set_raw))
+        query = query.filter_by(set_no=int(filter_set))
+    else:
+        filter_set = ''
     page = max(1, request.args.get('page', 1, type=int))
     pagination = query.order_by(Question.id.asc()).paginate(page=page, per_page=100, error_out=False)
     answer_rows = []
@@ -1485,8 +1491,8 @@ def listen_questions():
         options = {'A': q.a, 'B': q.b, 'C': q.c, 'D': q.d}
         answer_rows.append({'question': q, 'answer_text': options.get(q.answer, q.answer)})
     return render_template('listen_questions.html', pagination=pagination, answer_rows=answer_rows,
-                           filter_class=cn, filter_subject=subject, filter_exam=exam_slug,
-                           exam_categories=EXAM_CATEGORIES)
+                           filter_class=cn, filter_subject=subject, filter_exam=exam_slug, filter_set=filter_set,
+                           exam_categories=EXAM_CATEGORIES, classes=CLASSES, subjects=SUBJECTS)
 
 
 @app.route('/admin/ai-reading/import', methods=['POST'])
