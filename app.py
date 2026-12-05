@@ -1458,6 +1458,31 @@ def submit_combined_mock_test():
     db.session.commit()
     return render_template('mock_result.html',score=score,total=150,results=results,subject_scores=subject_scores,class_no=class_no)
 
+@app.route('/listen-questions')
+@login_required('student')
+def listen_questions():
+    """Student revision page: display published questions and read them aloud in the browser."""
+    cn = request.args.get('class_no', str(session.get('class_no', '')))
+    subject = request.args.get('subject', '')
+    query = Question.query.filter_by(published=True)
+    if cn.isdigit() and int(cn) in CLASSES:
+        query = query.filter_by(class_no=int(cn))
+    else:
+        cn = ''
+    if subject in SUBJECTS:
+        query = query.filter_by(subject=subject)
+    else:
+        subject = ''
+    page = max(1, request.args.get('page', 1, type=int))
+    pagination = query.order_by(Question.id.asc()).paginate(page=page, per_page=100, error_out=False)
+    answer_rows = []
+    for q in pagination.items:
+        options = {'A': q.a, 'B': q.b, 'C': q.c, 'D': q.d}
+        answer_rows.append({'question': q, 'answer_text': options.get(q.answer, q.answer)})
+    return render_template('listen_questions.html', pagination=pagination, answer_rows=answer_rows,
+                           filter_class=cn, filter_subject=subject)
+
+
 @app.route('/practice')
 @login_required('student')
 def practice():
