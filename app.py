@@ -1359,7 +1359,8 @@ def learning_file(item_id):
     if item.category=='courses' and session.get('role') != 'admin' and not has_learning_item_access(session['user_id'], item): abort(403)
     file_ext=os.path.splitext(item.file_name or item.stored_name)[1].lower()
     inline_image=request.args.get('inline')=='1' and file_ext in ('.jpg','.jpeg','.png','.webp','.gif')
-    return send_from_directory(UPLOAD_DIR,item.stored_name,as_attachment=not inline_image,download_name=item.file_name or item.stored_name)
+    inline_pdf=request.args.get('inline')=='1' and file_ext=='.pdf'
+    return send_from_directory(UPLOAD_DIR,item.stored_name,as_attachment=not (inline_image or inline_pdf),download_name=item.file_name or item.stored_name)
 
 @app.route('/test-series/<slug>')
 @login_required('student')
