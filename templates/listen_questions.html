@@ -35,8 +35,7 @@
 </details>
 {% endif %}
 <meta name="csrf-token" content="{{ csrf_token() }}">
-<div class="listen-status" id="listenStatus" aria-live="polite">🔊 प्रश्न और सही उत्तर आपकी AVI CLASSES AI आवाज़ में सुनें।</div>
-
+<div class="listen-status" id="listenStatus" aria-live="polite">🔊 भारतीय हिंदी महिला शिक्षक जैसी आवाज़ में प्रश्न और सही उत्तर सुनें।</div>
 <div class="table-card"><div class="table-scroll"><table class="listen-table"><thead><tr><th>क्रम संख्या</th><th>प्रश्न</th><th>सही उत्तर</th></tr></thead><tbody>
 {% for row in answer_rows %}
 <tr class="question-row" data-question="{{row.question|e}}" data-answer="{{row.answer_text|e}}">
@@ -56,85 +55,58 @@
 <script>
 (()=>{
  const rows=[...document.querySelectorAll('.question-row')], status=document.getElementById('listenStatus');
- const synth=window.speechSynthesis;
- let index=0, running=false, currentUtterance=null, paused=false, requestNo=0;
- let hindiVoice=null;
-
- function chooseHindiVoice(){
-   const voices=synth.getVoices()||[];
-   hindiVoice=voices.find(v=>/^hi(-|_)?IN$/i.test(v.lang))
-     ||voices.find(v=>/^hi/i.test(v.lang))
-     ||null;
+ if(!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)){
+   status.textContent='इस ब्राउज़र में हिंदी आवाज़ उपलब्ध नहीं है। कृपया Chrome का उपयोग करें।'; return;
  }
- chooseHindiVoice();
- if(synth.onvoiceschanged!==undefined) synth.onvoiceschanged=chooseHindiVoice;
-
+ const synth=window.speechSynthesis;
+ let index=0, running=false, currentUtterance=null, requestNo=0;
+ let hindiVoices=[];
+ function loadVoices(){
+   const all=synth.getVoices();
+   hindiVoices=all.filter(v=>/^hi([-_]|$)/i.test(v.lang)||/hindi|हिन्दी|हिंदी/i.test(v.name));
+ }
+ loadVoices(); synth.onvoiceschanged=loadVoices;
+ function chooseIndianFemaleHindi(){
+   loadVoices();
+   if(!hindiVoices.length) return null;
+   // Prefer Indian Hindi voices with feminine-sounding names when the device exposes them.
+   const femaleHints=/female|woman|zira|heera|swara|aditi|kavya|neerja|priya|raveena|lekha/i;
+   return hindiVoices.find(v=>femaleHints.test(v.name)) ||
+          hindiVoices.find(v=>/^hi-IN$/i.test(v.lang)) || hindiVoices[0];
+ }
  function say(text){
    return new Promise((resolve,reject)=>{
-     if(!synth){reject(new Error('इस ब्राउज़र में आवाज़ की सुविधा उपलब्ध नहीं है।'));return;}
-     synth.cancel();
      const utterance=new SpeechSynthesisUtterance(text);
-     utterance.lang='hi-IN';
-     utterance.rate=0.88;
-     utterance.pitch=1;
-     utterance.volume=1;
-     if(hindiVoice) utterance.voice=hindiVoice;
-     currentUtterance=utterance;
-     utterance.onend=()=>{if(currentUtterance===utterance)currentUtterance=null;resolve();};
-     utterance.onerror=(event)=>{
-       if(currentUtterance===utterance)currentUtterance=null;
-       if(event.error==='canceled'||event.error==='interrupted') resolve();
-       else reject(new Error('आवाज़ नहीं चल पाई। ब्राउज़र/मोबाइल में Hindi voice उपलब्ध है या नहीं जाँचें।'));
-     };
+     currentUtterance=utterance; utterance.lang='hi-IN'; utterance.rate=0.88; utterance.pitch=1.18; utterance.volume=1;
+     const voice=chooseIndianFemaleHindi(); if(voice) utterance.voice=voice;
+     utterance.onstart=()=>{status.textContent='महिला शिक्षक जैसी हिंदी आवाज़ में पढ़ा जा रहा है…';};
+     utterance.onend=resolve; utterance.onerror=(e)=>{if(e.error==='canceled'||e.error==='interrupted') resolve(); else reject(new Error('हिंदी आवाज़ नहीं चल पाई। डिवाइस की Text-to-speech सेटिंग में Hindi voice इंस्टॉल करें।'));};
      synth.speak(utterance);
    });
  }
- function highlight(i){
-   rows.forEach(r=>r.classList.remove('is-speaking'));
-   if(rows[i]){rows[i].classList.add('is-speaking');rows[i].scrollIntoView({behavior:'smooth',block:'center'});}
- }
- async function next(){
-   const thisRun=requestNo;
-   if(!running||thisRun!==requestNo)return;
+ function highlight(i){rows.forEach(r=>r.classList.remove('is-speaking'));if(rows[i]){rows[i].classList.add('is-speaking');rows[i].scrollIntoView({behavior:'smooth',block:'center'});}}
+ async function next(token){
+   if(!running || token!==requestNo)return;
    if(index>=rows.length){running=false;status.textContent='इस पेज के सभी प्रश्न पूरे हुए।';return;}
    const r=rows[index];highlight(index);
    try{
      status.textContent='प्रश्न '+(index+1)+' पढ़ा जा रहा है…';
      await say('प्रश्न '+(index+1)+'। '+r.dataset.question);
-     if(!running||thisRun!==requestNo)return;
-     status.textContent='अब सही उत्तर सुनिए…';
+     if(!running || token!==requestNo)return;
      await say('सही उत्तर। '+r.dataset.answer);
-     if(!running||thisRun!==requestNo)return;
-     index++; next();
+     if(!running || token!==requestNo)return;
+     index++; next(token);
    }catch(err){running=false;status.textContent=err.message;}
  }
- function stopSpeech(){synth.cancel();currentUtterance=null;}
- document.getElementById('playAll').onclick=()=>{
-   requestNo++;stopSpeech();index=0;running=true;paused=false;
-   chooseHindiVoice();
-   status.textContent=hindiVoice?'डिवाइस की हिंदी आवाज़ से पढ़ा जा रहा है…':'ब्राउज़र की उपलब्ध आवाज़ से पढ़ा जा रहा है…';
-   next();
- };
- document.getElementById('pauseAll').onclick=()=>{
-   if(!running)return;
-   paused=true;synth.pause();status.textContent='आवाज़ रोक दी गई है।';
- };
- document.getElementById('resumeAll').onclick=()=>{
-   if(paused){paused=false;synth.resume();status.textContent='आवाज़ जारी है।';}
-   else if(!running){running=true;requestNo++;next();}
- };
- document.getElementById('stopAll').onclick=()=>{
-   running=false;paused=false;requestNo++;stopSpeech();
-   rows.forEach(r=>r.classList.remove('is-speaking'));
-   status.textContent='पढ़ना बंद कर दिया गया है।';
- };
- rows.forEach(r=>r.querySelectorAll('.row-speak').forEach((b,i)=>b.onclick=async()=>{
-   running=false;paused=false;requestNo++;stopSpeech();highlight(rows.indexOf(r));
-   try{
-     status.textContent='हिंदी आवाज़ में सुनाया जा रहा है…';
-     await say(i===0?'प्रश्न। '+r.dataset.question:'सही उत्तर। '+r.dataset.answer);
-     status.textContent='सुनना पूरा हुआ।';
-   }catch(err){status.textContent=err.message;}
+ document.getElementById('playAll').onclick=()=>{requestNo++;synth.cancel();index=0;running=true;next(requestNo);};
+ document.getElementById('pauseAll').onclick=()=>{running=false;synth.pause();status.textContent='आवाज़ रोक दी गई है।';};
+ document.getElementById('resumeAll').onclick=()=>{if(synth.paused){running=true;synth.resume();status.textContent='आवाज़ जारी है।';}else if(!running){running=true;next(requestNo);}};
+ document.getElementById('stopAll').onclick=()=>{running=false;requestNo++;synth.cancel();rows.forEach(r=>r.classList.remove('is-speaking'));status.textContent='पढ़ना बंद कर दिया गया है।';};
+ rows.forEach(r=>r.querySelectorAll('.row-speak').forEach((b,i)=>b.onclick=()=>{
+   running=false;requestNo++;synth.cancel();highlight(rows.indexOf(r));
+   say(i===0?'प्रश्न। '+r.dataset.question:'सही उत्तर। '+r.dataset.answer)
+     .then(()=>{status.textContent='सुनना पूरा हुआ।';})
+     .catch(err=>{status.textContent=err.message;});
  }));
 })();
 </script>

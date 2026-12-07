@@ -1476,55 +1476,6 @@ def submit_combined_mock_test():
     db.session.commit()
     return render_template('mock_result.html',score=score,total=150,results=results,subject_scores=subject_scores,class_no=class_no)
 
-@app.route('/api/ai-reading/voice', methods=['POST'])
-@login_required('student')
-def ai_reading_voice():
-    """Generate speech with the site's private HeyGen Instant Voice Clone."""
-    api_key = os.environ.get('HEYGEN_API_KEY', '').strip()
-    voice_id = os.environ.get('HEYGEN_VOICE_ID', '').strip()
-    if not api_key or not voice_id:
-        return jsonify({'error': 'AI आवाज़ अभी सर्वर पर कॉन्फ़िगर नहीं है। Admin को Render Environment में HEYGEN_API_KEY और HEYGEN_VOICE_ID सेट करना होगा।'}), 503
-    payload = request.get_json(silent=True) or {}
-    speech_text = str(payload.get('text') or '').strip()
-    if not speech_text or len(speech_text) > 5000:
-        return jsonify({'error': 'आवाज़ के लिए टेक्स्ट खाली है या 5000 अक्षरों से बड़ा है।'}), 400
-    try:
-        body = json.dumps({
-            'voice_id': voice_id,
-            'text': speech_text,
-            'language': 'hi' if re.search(r'[\u0900-\u097F]', speech_text) else 'en',
-            'speed': 0.92,
-            'input_type': 'text'
-        }).encode('utf-8')
-        req = urllib.request.Request(
-            'https://api.heygen.com/v3/voices/speech', data=body,
-            headers={'X-Api-Key': api_key, 'Content-Type': 'application/json'}, method='POST'
-        )
-        with urllib.request.urlopen(req, timeout=90) as response:
-            result = json.loads(response.read().decode('utf-8'))
-        data = result.get('data') or {}
-        audio_url = data.get('audio_url')
-        if not audio_url or not audio_url.startswith('https://'):
-            app.logger.error('HeyGen TTS response did not contain a valid audio URL')
-            return jsonify({'error': 'HeyGen से ऑडियो लिंक नहीं मिला। API/Voice सेटिंग जाँचें।'}), 502
-        return jsonify({'audio_url': audio_url, 'duration': data.get('duration')})
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode('utf-8', 'replace')[:500]
-        app.logger.error('HeyGen TTS HTTP %s: %s', exc.code, detail)
-        if exc.code in (401, 403):
-            message = 'HeyGen API Key या API अनुमति सही नहीं है।'
-        elif exc.code == 402:
-            message = 'HeyGen API क्रेडिट/प्लान उपलब्ध नहीं है।'
-        elif exc.code == 429:
-            message = 'HeyGen की अनुरोध सीमा पूरी हुई है। थोड़ी देर बाद प्रयास करें।'
-        else:
-            message = 'HeyGen आवाज़ बनाने में समस्या हुई। कृपया बाद में प्रयास करें।'
-        return jsonify({'error': message}), 502
-    except Exception:
-        app.logger.exception('AI Reading HeyGen TTS failed')
-        return jsonify({'error': 'AI आवाज़ से कनेक्शन नहीं हो पाया। कृपया बाद में प्रयास करें।'}), 502
-
-
 @app.route('/listen-questions')
 @login_required('student')
 def listen_questions():
