@@ -1,0 +1,20 @@
+AVI CLASSES - DIGITAL BOOK READER UPDATE
+
+इस अपडेट में जोड़ा गया:
+1. Dashboard sidebar में Digital Books लिंक।
+2. ऊपर के मुख्य Navigation में Digital Books लिंक।
+3. Admin के लिए Manage Books पेज (/admin/books)।
+4. Admin PDF पुस्तक अपलोड कर सकता है और Subject, Title, Class, Teacher (डिफॉल्ट TR-04), Chapter List दर्ज कर सकता है।
+5. विद्यार्थी लॉगिन के बाद /books पर प्रकाशित पुस्तकें देख सकते हैं।
+6. Reader में दो पन्ने साथ दिखते हैं, PDF.js से वास्तविक PDF पेज render होते हैं, Next/Previous, Zoom और Full Screen उपलब्ध हैं।
+7. दाईं तरफ Chapter List; Chapter नाम पर क्लिक करने से संबंधित पेज पर जाने का प्रयास करता है (प्रत्येक Chapter को दो PDF पृष्ठों के क्रम से जोड़ा गया है)।
+
+ADMIN उपयोग:
+- Admin login करें।
+- Dashboard के Manage Books लिंक या /admin/books खोलें।
+- Subject, Book Title, Class, Teacher, Chapter List और PDF भरकर Add Digital Book दबाएँ।
+
+महत्वपूर्ण:
+- यह कोड अपडेट है; लाइव Render वेबसाइट अपने-आप अपडेट नहीं होती। GitHub repository में बदलाव push करके Render deploy करना होगा।
+- अपलोड की गई PDF फ़ाइलें ऐप के uploads/ फ़ोल्डर में रखी जाती हैं। Render पर स्थायी फ़ाइल भंडारण के लिए Persistent Disk mount करना आवश्यक हो सकता है; अन्यथा redeploy/restart पर uploads मिट सकते हैं।
+- PDF.js CDN उपयोग किया गया है; PDF देखने के लिए इंटरनेट कनेक्शन आवश्यक है।

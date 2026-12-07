@@ -186,6 +186,19 @@ ALLOWED_UPLOADS = {'.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.
 UPLOAD_DIR = os.path.join(BASE, 'uploads')
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
+class DigitalBook(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    subject = db.Column(db.String(100), nullable=False, index=True)
+    title = db.Column(db.String(180), nullable=False)
+    class_no = db.Column(db.Integer, nullable=True, index=True)
+    teacher = db.Column(db.String(80), nullable=False, default='TR-04')
+    file_name = db.Column(db.String(255), nullable=False)
+    stored_name = db.Column(db.String(255), nullable=False, unique=True)
+    chapters = db.Column(db.Text, default='')
+    published = db.Column(db.Boolean, default=True, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
 class LearningItem(db.Model):
     id=db.Column(db.Integer,primary_key=True)
     category=db.Column(db.String(40),nullable=False,index=True)
@@ -489,6 +502,69 @@ def home():
     attempts=[]
     courses=LearningItem.query.filter_by(category='courses',published=True).all()
     return render_template('home.html',total=total,counts=counts,recent_items=recent_items,subjects=subjects,attempts=attempts,courses=courses)
+
+
+@app.route('/books')
+@login_required('student')
+def digital_books():
+    books = DigitalBook.query.filter_by(published=True).order_by(DigitalBook.subject, DigitalBook.class_no, DigitalBook.title).all()
+    return render_template('digital_books.html', books=books)
+
+
+@app.route('/books/<int:book_id>')
+@login_required('student')
+def digital_book_reader(book_id):
+    book = DigitalBook.query.filter_by(id=book_id, published=True).first_or_404()
+    chapters = [line.strip() for line in (book.chapters or '').splitlines() if line.strip()]
+    return render_template('digital_book_reader.html', book=book, chapters=chapters)
+
+
+@app.route('/books/<int:book_id>/file')
+@login_required('student')
+def digital_book_file(book_id):
+    book = DigitalBook.query.filter_by(id=book_id, published=True).first_or_404()
+    return send_from_directory(UPLOAD_DIR, book.stored_name, as_attachment=False, download_name=book.file_name, mimetype='application/pdf')
+
+
+@app.route('/admin/books', methods=['GET', 'POST'])
+@login_required('admin')
+def admin_books():
+    if request.method == 'POST':
+        subject = request.form.get('subject', '').strip()
+        title = request.form.get('title', '').strip()
+        class_raw = request.form.get('class_no', '').strip()
+        teacher = (request.form.get('teacher', '').strip() or 'TR-04')[:80]
+        chapters = request.form.get('chapters', '').strip()
+        upload = request.files.get('pdf')
+        if not subject or not title or not upload or not upload.filename:
+            flash('Subject, Book Title और PDF फाइल जरूरी हैं।', 'error')
+        elif not upload.filename.lower().endswith('.pdf'):
+            flash('कृपया केवल PDF फाइल अपलोड करें।', 'error')
+        else:
+            class_no = int(class_raw) if class_raw.isdigit() and 1 <= int(class_raw) <= 12 else None
+            safe_name = secure_filename(upload.filename) or 'book.pdf'
+            stored = secrets.token_hex(16) + '.pdf'
+            upload.save(os.path.join(UPLOAD_DIR, stored))
+            row = DigitalBook(subject=subject[:100], title=title[:180], class_no=class_no, teacher=teacher,
+                              file_name=safe_name, stored_name=stored, chapters=chapters)
+            db.session.add(row); db.session.commit()
+            flash('Digital Book सफलतापूर्वक जोड़ दी गई।', 'success')
+            return redirect(url_for('admin_books'))
+    books = DigitalBook.query.order_by(DigitalBook.created_at.desc()).all()
+    return render_template('admin_books.html', books=books)
+
+
+@app.route('/admin/books/<int:book_id>/delete', methods=['POST'])
+@login_required('admin')
+def admin_book_delete(book_id):
+    book = DigitalBook.query.get_or_404(book_id)
+    try:
+        os.remove(os.path.join(UPLOAD_DIR, book.stored_name))
+    except OSError:
+        pass
+    db.session.delete(book); db.session.commit()
+    flash('Book हटा दी गई।', 'success')
+    return redirect(url_for('admin_books'))
 
 
 @app.route('/terms')
