@@ -8,6 +8,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebResourceRequest;
 import android.view.KeyEvent;
+import android.view.WindowManager;
 
 public class MainActivity extends Activity {
     private WebView webView;
@@ -15,6 +16,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Prevent Android screenshots and screen recording for this app window.
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE);
         webView = new WebView(this);
         setContentView(webView);
 
