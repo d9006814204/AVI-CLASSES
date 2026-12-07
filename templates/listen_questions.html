@@ -34,7 +34,9 @@
   <a class="btn btn-outline" style="display:inline-block;margin-top:10px" href="{{url_for('ai_reading_template')}}">⬇ 3 कॉलम Excel Template डाउनलोड करें</a>
 </details>
 {% endif %}
-<div class="listen-status" id="listenStatus" aria-live="polite">आवाज़ सुनने के लिए 🔊 बटन दबाएँ।</div>
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<div class="listen-status" id="listenStatus" aria-live="polite">🔊 प्रश्न और सही उत्तर आपकी AVI CLASSES AI आवाज़ में सुनें।</div>
+<audio id="aiReadingAudio" preload="none"></audio>
 <div class="table-card"><div class="table-scroll"><table class="listen-table"><thead><tr><th>क्रम संख्या</th><th>प्रश्न</th><th>सही उत्तर</th></tr></thead><tbody>
 {% for row in answer_rows %}
 <tr class="question-row" data-question="{{row.question|e}}" data-answer="{{row.answer_text|e}}">
@@ -54,15 +56,44 @@
 <script>
 (()=>{
  const rows=[...document.querySelectorAll('.question-row')], status=document.getElementById('listenStatus');
- let index=0, running=false; const synth=window.speechSynthesis;
- function say(text,done){if(!synth){status.textContent='इस ब्राउज़र में आवाज़ की सुविधा उपलब्ध नहीं है।';return;}const u=new SpeechSynthesisUtterance(text);u.lang=/[\u0900-\u097F]/.test(text)?'hi-IN':'en-IN';u.rate=0.88;u.onend=()=>done&&done();u.onerror=()=>{status.textContent='आवाज़ चलाने में समस्या हुई।';done&&done();};synth.speak(u);}
+ const audio=document.getElementById('aiReadingAudio');
+ let index=0, running=false, requestNo=0;
+ const csrf=document.querySelector('meta[name="csrf-token"]')?.content||'';
+ async function say(text){
+   const thisRequest=++requestNo;
+   status.textContent='आपकी AI आवाज़ तैयार हो रही है…';
+   const response=await fetch('/api/ai-reading/voice',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf},body:JSON.stringify({text})});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok) throw new Error(data.error||'AI आवाज़ उपलब्ध नहीं है।');
+   if(thisRequest!==requestNo) return;
+   audio.src=data.audio_url;
+   await audio.play();
+   await new Promise((resolve,reject)=>{audio.onended=resolve;audio.onerror=()=>reject(new Error('ऑडियो चल नहीं पाया।'));});
+ }
  function highlight(i){rows.forEach(r=>r.classList.remove('is-speaking'));if(rows[i]){rows[i].classList.add('is-speaking');rows[i].scrollIntoView({behavior:'smooth',block:'center'});}}
- function next(){if(!running)return;if(index>=rows.length){running=false;status.textContent='इस पेज के सभी प्रश्न पूरे हुए।';return;}const r=rows[index];highlight(index);status.textContent='प्रश्न '+(index+1)+' पढ़ा जा रहा है…';say('प्रश्न '+(index+1)+'। '+r.dataset.question,()=>{if(!running)return;status.textContent='अब सही उत्तर सुनिए…';setTimeout(()=>{if(!running)return;say('सही उत्तर। '+r.dataset.answer,()=>{index++;setTimeout(next,650);});},1200);});}
- document.getElementById('playAll').onclick=()=>{if(!rows.length)return;synth.cancel();index=0;running=true;next();};
- document.getElementById('pauseAll').onclick=()=>{running=false;synth.pause();status.textContent='आवाज़ रोक दी गई है।';};
- document.getElementById('resumeAll').onclick=()=>{if(synth.paused){running=true;synth.resume();status.textContent='आवाज़ जारी है।';}else if(!running){running=true;next();}};
- document.getElementById('stopAll').onclick=()=>{running=false;synth.cancel();rows.forEach(r=>r.classList.remove('is-speaking'));status.textContent='पढ़ना बंद कर दिया गया है।';};
- rows.forEach(r=>r.querySelectorAll('.row-speak').forEach((b,i)=>b.onclick=()=>{running=false;synth.cancel();highlight(rows.indexOf(r));say(i===0?'प्रश्न। '+r.dataset.question:'सही उत्तर। '+r.dataset.answer);}));
+ async function next(){
+   if(!running)return;
+   if(index>=rows.length){running=false;status.textContent='इस पेज के सभी प्रश्न पूरे हुए।';return;}
+   const r=rows[index];highlight(index);
+   try{
+     status.textContent='प्रश्न '+(index+1)+' पढ़ा जा रहा है…';
+     await say('प्रश्न '+(index+1)+'। '+r.dataset.question);
+     if(!running)return;
+     status.textContent='अब सही उत्तर सुनिए…';
+     await say('सही उत्तर। '+r.dataset.answer);
+     if(!running)return;
+     index++; next();
+   }catch(err){running=false;status.textContent=err.message;}
+ }
+ document.getElementById('playAll').onclick=()=>{requestNo++;audio.pause();audio.removeAttribute('src');index=0;running=true;next();};
+ document.getElementById('pauseAll').onclick=()=>{running=false;audio.pause();status.textContent='आवाज़ रोक दी गई है।';};
+ document.getElementById('resumeAll').onclick=()=>{if(audio.src&&audio.paused){running=true;audio.play().catch(()=>{});status.textContent='आवाज़ जारी है।';}else if(!running){running=true;next();}};
+ document.getElementById('stopAll').onclick=()=>{running=false;requestNo++;audio.pause();audio.removeAttribute('src');rows.forEach(r=>r.classList.remove('is-speaking'));status.textContent='पढ़ना बंद कर दिया गया है।';};
+ rows.forEach(r=>r.querySelectorAll('.row-speak').forEach((b,i)=>b.onclick=async()=>{
+   running=false;requestNo++;audio.pause();audio.removeAttribute('src');highlight(rows.indexOf(r));
+   try{await say(i===0?'प्रश्न। '+r.dataset.question:'सही उत्तर। '+r.dataset.answer);status.textContent='सुनना पूरा हुआ।';}
+   catch(err){status.textContent=err.message;}
+ }));
 })();
 </script>
 {% endblock %}
