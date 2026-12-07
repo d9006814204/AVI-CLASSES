@@ -36,7 +36,7 @@
 {% endif %}
 <meta name="csrf-token" content="{{ csrf_token() }}">
 <div class="listen-status" id="listenStatus" aria-live="polite">🔊 प्रश्न और सही उत्तर आपकी AVI CLASSES AI आवाज़ में सुनें।</div>
-<audio id="aiReadingAudio" preload="none"></audio>
+
 <div class="table-card"><div class="table-scroll"><table class="listen-table"><thead><tr><th>क्रम संख्या</th><th>प्रश्न</th><th>सही उत्तर</th></tr></thead><tbody>
 {% for row in answer_rows %}
 <tr class="question-row" data-question="{{row.question|e}}" data-answer="{{row.answer_text|e}}">
@@ -56,43 +56,85 @@
 <script>
 (()=>{
  const rows=[...document.querySelectorAll('.question-row')], status=document.getElementById('listenStatus');
- const audio=document.getElementById('aiReadingAudio');
- let index=0, running=false, requestNo=0;
- const csrf=document.querySelector('meta[name="csrf-token"]')?.content||'';
- async function say(text){
-   const thisRequest=++requestNo;
-   status.textContent='आपकी AI आवाज़ तैयार हो रही है…';
-   const response=await fetch('/api/ai-reading/voice',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf},body:JSON.stringify({text})});
-   const data=await response.json().catch(()=>({}));
-   if(!response.ok) throw new Error(data.error||'AI आवाज़ उपलब्ध नहीं है।');
-   if(thisRequest!==requestNo) return;
-   audio.src=data.audio_url;
-   await audio.play();
-   await new Promise((resolve,reject)=>{audio.onended=resolve;audio.onerror=()=>reject(new Error('ऑडियो चल नहीं पाया।'));});
+ const synth=window.speechSynthesis;
+ let index=0, running=false, currentUtterance=null, paused=false, requestNo=0;
+ let hindiVoice=null;
+
+ function chooseHindiVoice(){
+   const voices=synth.getVoices()||[];
+   hindiVoice=voices.find(v=>/^hi(-|_)?IN$/i.test(v.lang))
+     ||voices.find(v=>/^hi/i.test(v.lang))
+     ||null;
  }
- function highlight(i){rows.forEach(r=>r.classList.remove('is-speaking'));if(rows[i]){rows[i].classList.add('is-speaking');rows[i].scrollIntoView({behavior:'smooth',block:'center'});}}
+ chooseHindiVoice();
+ if(synth.onvoiceschanged!==undefined) synth.onvoiceschanged=chooseHindiVoice;
+
+ function say(text){
+   return new Promise((resolve,reject)=>{
+     if(!synth){reject(new Error('इस ब्राउज़र में आवाज़ की सुविधा उपलब्ध नहीं है।'));return;}
+     synth.cancel();
+     const utterance=new SpeechSynthesisUtterance(text);
+     utterance.lang='hi-IN';
+     utterance.rate=0.88;
+     utterance.pitch=1;
+     utterance.volume=1;
+     if(hindiVoice) utterance.voice=hindiVoice;
+     currentUtterance=utterance;
+     utterance.onend=()=>{if(currentUtterance===utterance)currentUtterance=null;resolve();};
+     utterance.onerror=(event)=>{
+       if(currentUtterance===utterance)currentUtterance=null;
+       if(event.error==='canceled'||event.error==='interrupted') resolve();
+       else reject(new Error('आवाज़ नहीं चल पाई। ब्राउज़र/मोबाइल में Hindi voice उपलब्ध है या नहीं जाँचें।'));
+     };
+     synth.speak(utterance);
+   });
+ }
+ function highlight(i){
+   rows.forEach(r=>r.classList.remove('is-speaking'));
+   if(rows[i]){rows[i].classList.add('is-speaking');rows[i].scrollIntoView({behavior:'smooth',block:'center'});}
+ }
  async function next(){
-   if(!running)return;
+   const thisRun=requestNo;
+   if(!running||thisRun!==requestNo)return;
    if(index>=rows.length){running=false;status.textContent='इस पेज के सभी प्रश्न पूरे हुए।';return;}
    const r=rows[index];highlight(index);
    try{
      status.textContent='प्रश्न '+(index+1)+' पढ़ा जा रहा है…';
      await say('प्रश्न '+(index+1)+'। '+r.dataset.question);
-     if(!running)return;
+     if(!running||thisRun!==requestNo)return;
      status.textContent='अब सही उत्तर सुनिए…';
      await say('सही उत्तर। '+r.dataset.answer);
-     if(!running)return;
+     if(!running||thisRun!==requestNo)return;
      index++; next();
    }catch(err){running=false;status.textContent=err.message;}
  }
- document.getElementById('playAll').onclick=()=>{requestNo++;audio.pause();audio.removeAttribute('src');index=0;running=true;next();};
- document.getElementById('pauseAll').onclick=()=>{running=false;audio.pause();status.textContent='आवाज़ रोक दी गई है।';};
- document.getElementById('resumeAll').onclick=()=>{if(audio.src&&audio.paused){running=true;audio.play().catch(()=>{});status.textContent='आवाज़ जारी है।';}else if(!running){running=true;next();}};
- document.getElementById('stopAll').onclick=()=>{running=false;requestNo++;audio.pause();audio.removeAttribute('src');rows.forEach(r=>r.classList.remove('is-speaking'));status.textContent='पढ़ना बंद कर दिया गया है।';};
+ function stopSpeech(){synth.cancel();currentUtterance=null;}
+ document.getElementById('playAll').onclick=()=>{
+   requestNo++;stopSpeech();index=0;running=true;paused=false;
+   chooseHindiVoice();
+   status.textContent=hindiVoice?'डिवाइस की हिंदी आवाज़ से पढ़ा जा रहा है…':'ब्राउज़र की उपलब्ध आवाज़ से पढ़ा जा रहा है…';
+   next();
+ };
+ document.getElementById('pauseAll').onclick=()=>{
+   if(!running)return;
+   paused=true;synth.pause();status.textContent='आवाज़ रोक दी गई है।';
+ };
+ document.getElementById('resumeAll').onclick=()=>{
+   if(paused){paused=false;synth.resume();status.textContent='आवाज़ जारी है।';}
+   else if(!running){running=true;requestNo++;next();}
+ };
+ document.getElementById('stopAll').onclick=()=>{
+   running=false;paused=false;requestNo++;stopSpeech();
+   rows.forEach(r=>r.classList.remove('is-speaking'));
+   status.textContent='पढ़ना बंद कर दिया गया है।';
+ };
  rows.forEach(r=>r.querySelectorAll('.row-speak').forEach((b,i)=>b.onclick=async()=>{
-   running=false;requestNo++;audio.pause();audio.removeAttribute('src');highlight(rows.indexOf(r));
-   try{await say(i===0?'प्रश्न। '+r.dataset.question:'सही उत्तर। '+r.dataset.answer);status.textContent='सुनना पूरा हुआ।';}
-   catch(err){status.textContent=err.message;}
+   running=false;paused=false;requestNo++;stopSpeech();highlight(rows.indexOf(r));
+   try{
+     status.textContent='हिंदी आवाज़ में सुनाया जा रहा है…';
+     await say(i===0?'प्रश्न। '+r.dataset.question:'सही उत्तर। '+r.dataset.answer);
+     status.textContent='सुनना पूरा हुआ।';
+   }catch(err){status.textContent=err.message;}
  }));
 })();
 </script>
