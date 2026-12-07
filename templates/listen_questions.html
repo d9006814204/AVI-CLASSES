@@ -3,12 +3,12 @@
 <style>
 .listen-head{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap;margin:20px 0}
 .listen-title h1{margin:0 0 6px}.listen-title p{margin:0;color:#64748b}
-.listen-controls{display:flex;gap:9px;flex-wrap:wrap}.listen-controls button,.row-speak{border:0;border-radius:9px;padding:10px 15px;cursor:pointer;font-weight:700;background:#173b83;color:#fff}.listen-controls .stop{background:#b42318}
+.listen-controls{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.voice-picker{display:flex;gap:7px;align-items:center;background:#eef4ff;padding:7px 10px;border-radius:9px;color:#173b83;font-weight:700}.voice-picker select{max-width:260px;padding:8px;border:1px solid #9db4dc;border-radius:7px}.listen-controls button,.row-speak{border:0;border-radius:9px;padding:10px 15px;cursor:pointer;font-weight:700;background:#173b83;color:#fff}.listen-controls .stop{background:#b42318}
 .listen-table{width:100%;border-collapse:collapse;background:#050505;color:#fff}.listen-table th,.listen-table td{padding:15px 12px;border-bottom:1px solid #333;text-align:left;vertical-align:top}.listen-table th{font-size:17px}.listen-table td:first-child{width:90px}.listen-table td:last-child{width:30%}.row-speak{padding:6px 10px;margin-left:6px;font-size:13px}.listen-filter{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}.listen-filter select{padding:10px;border:1px solid #cbd5e1;border-radius:8px}.listen-status{color:#1d4ed8;font-weight:700;margin:10px 0}.listen-pager{display:flex;justify-content:space-between;align-items:center;margin:16px 0}.admin-edit{display:inline-block;background:#facc15;color:#172554;text-decoration:none;font-weight:800;padding:7px 11px;border-radius:8px;border:0;cursor:pointer}.admin-upload{margin:16px 0;padding:18px}.admin-upload summary{cursor:pointer;font-weight:800;color:#1d4ed8}.admin-upload-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:16px;align-items:end}.admin-upload-grid label{display:flex;flex-direction:column;gap:6px}.admin-upload-grid select,.admin-upload-grid input[type=file],.inline-edit input{padding:9px;border:1px solid #cbd5e1;border-radius:8px;max-width:100%}.inline-edit{margin-top:10px;padding:10px;background:#fff;color:#111;border-radius:8px}.inline-edit label{display:block;margin:6px 0}.inline-edit input{width:100%;box-sizing:border-box}.is-speaking{background:#202b43!important}
 </style>
 <section class="listen-head">
   <div class="listen-title"><div class="eyebrow">AVI CLASSES • SMART REVISION</div><h1>🔊 प्रश्न सुनें और याद करें</h1><p>प्रश्न और सही उत्तर को हिंदी आवाज़ में सुनें।</p></div>
-  <div class="listen-controls"><button type="button" id="playAll">▶ सभी प्रश्न सुनें</button><button type="button" id="pauseAll">⏸ रोकें</button><button type="button" id="resumeAll">▶ जारी रखें</button><button type="button" class="stop" id="stopAll">■ बंद करें</button></div>
+  <div class="listen-controls"><label class="voice-picker" for="voiceSelect">🎙️ आवाज़ चुनें <select id="voiceSelect" aria-label="हिंदी आवाज़ चुनें"><option value="">हिंदी आवाज़ लोड हो रही है…</option></select></label><button type="button" id="playAll">▶ सभी प्रश्न सुनें</button><button type="button" id="pauseAll">⏸ रोकें</button><button type="button" id="resumeAll">▶ जारी रखें</button><button type="button" class="stop" id="stopAll">■ बंद करें</button></div>
 </section>
 <form class="listen-filter" method="get">
   <select name="exam_slug"><option value="">सभी Course / Test Series</option>{% for slug,title in exam_categories.items() %}<option value="{{slug}}" {{'selected' if filter_exam==slug else ''}}>{{title}}</option>{% endfor %}</select>
@@ -60,26 +60,37 @@
  }
  const synth=window.speechSynthesis;
  let index=0, running=false, currentUtterance=null, requestNo=0;
- let hindiVoices=[];
+ let hindiVoices=[], selectedVoice=null;
+ const voiceSelect=document.getElementById('voiceSelect');
+ function voiceGender(v){
+   const n=(v.name+' '+v.voiceURI).toLowerCase();
+   if(/female|woman|zira|heera|swara|aditi|kavya|neerja|priya|raveena|lekha|sara|asha/i.test(n)) return 'महिला';
+   if(/male|man|david|mark|ravi|hemant|arjun|amit/i.test(n)) return 'पुरुष';
+   return 'हिंदी';
+ }
  function loadVoices(){
    const all=synth.getVoices();
    hindiVoices=all.filter(v=>/^hi([-_]|$)/i.test(v.lang)||/hindi|हिन्दी|हिंदी/i.test(v.name));
+   const previous=voiceSelect.value;
+   voiceSelect.innerHTML='';
+   if(!hindiVoices.length){const o=document.createElement('option');o.value='';o.textContent='डिवाइस में हिंदी आवाज़ नहीं मिली';voiceSelect.appendChild(o);selectedVoice=null;return;}
+   // Show every Hindi voice actually supplied by the browser/device; no paid API is used.
+   hindiVoices.forEach((v,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent=(voiceGender(v)==='महिला'?'♀ महिला':voiceGender(v)==='पुरुष'?'♂ पुरुष':'हिंदी')+' — '+v.name+' ('+v.lang+')';voiceSelect.appendChild(o);});
+   const preferred=hindiVoices.findIndex(v=>voiceGender(v)==='महिला' && /^hi-IN$/i.test(v.lang));
+   const female=hindiVoices.findIndex(v=>voiceGender(v)==='महिला');
+   const indian=hindiVoices.findIndex(v=>/^hi-IN$/i.test(v.lang));
+   const chosen=previous!=='' && Number(previous)<hindiVoices.length ? Number(previous) : (preferred>=0?preferred:female>=0?female:indian>=0?indian:0);
+   voiceSelect.value=String(chosen);selectedVoice=hindiVoices[chosen];
+   status.textContent='उपलब्ध मुफ्त हिंदी आवाज़ें: '+hindiVoices.length+'। आवाज़ चुनकर सुनें।';
  }
  loadVoices(); synth.onvoiceschanged=loadVoices;
- function chooseIndianFemaleHindi(){
-   loadVoices();
-   if(!hindiVoices.length) return null;
-   // Prefer Indian Hindi voices with feminine-sounding names when the device exposes them.
-   const femaleHints=/female|woman|zira|heera|swara|aditi|kavya|neerja|priya|raveena|lekha/i;
-   return hindiVoices.find(v=>femaleHints.test(v.name)) ||
-          hindiVoices.find(v=>/^hi-IN$/i.test(v.lang)) || hindiVoices[0];
- }
+ voiceSelect.addEventListener('change',()=>{selectedVoice=hindiVoices[Number(voiceSelect.value)]||null;if(running){running=false;requestNo++;synth.cancel();status.textContent='आवाज़ बदली गई। दोबारा सुनें।';}else status.textContent='चुनी गई आवाज़: '+(selectedVoice?selectedVoice.name:'डिफ़ॉल्ट हिंदी');});
  function say(text){
    return new Promise((resolve,reject)=>{
      const utterance=new SpeechSynthesisUtterance(text);
      currentUtterance=utterance; utterance.lang='hi-IN'; utterance.rate=0.88; utterance.pitch=1.18; utterance.volume=1;
-     const voice=chooseIndianFemaleHindi(); if(voice) utterance.voice=voice;
-     utterance.onstart=()=>{status.textContent='महिला शिक्षक जैसी हिंदी आवाज़ में पढ़ा जा रहा है…';};
+     loadVoices(); const voice=selectedVoice || hindiVoices.find(v=>/^hi-IN$/i.test(v.lang)) || hindiVoices[0]; if(voice) utterance.voice=voice;
+     utterance.onstart=()=>{status.textContent='चुनी गई हिंदी आवाज़ में पढ़ा जा रहा है…';};
      utterance.onend=resolve; utterance.onerror=(e)=>{if(e.error==='canceled'||e.error==='interrupted') resolve(); else reject(new Error('हिंदी आवाज़ नहीं चल पाई। डिवाइस की Text-to-speech सेटिंग में Hindi voice इंस्टॉल करें।'));};
      synth.speak(utterance);
    });
